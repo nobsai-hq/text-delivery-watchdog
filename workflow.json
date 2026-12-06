@@ -1,0 +1,858 @@
+{
+  "name": "Text Delivery Watchdog: know when a missed-call text never arrived (No BS AI template)",
+  "nodes": [
+    {
+      "id": "37a5dd60-9e7c-448a-aec0-bea6ca02536c",
+      "name": "Twilio Status Callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "text-status",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "f5734089-907d-41a5-ab38-fd6d206396cf"
+    },
+    {
+      "id": "67b25b63-51e1-4227-81db-d7273809b751",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        340
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "18e11168-51d4-4fdf-92d8-2409ac769bcd",
+      "name": "Sweep Now",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "text-sweep",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "2a261ccf-142b-4bdc-9b11-1753885a6c18"
+    },
+    {
+      "id": "203be092-d01b-4607-a01a-07c52c4a6f32",
+      "name": "Before You Text",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        700
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "text-precheck",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "66893bf7-9f98-4f92-9fe4-287ce7be2841"
+    },
+    {
+      "id": "9c3fe765-c289-44ae-a96f-c9ebaf5b6901",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        430
+      ],
+      "parameters": {
+        "jsCode": "// EDIT THESE. Demo mode works with no accounts (fake 555 numbers, a fake Twilio log).\nconst settings = {\n  business_name: 'Demo Plumbing',            // shown at the start of each alert\n  timezone: 'America/New_York',              // IANA name. Alert times are shown in this zone, never the server's.\n\n  demo_mode: true,                           // true = fake Twilio log and fake Lookup. Set false to use your Twilio account.\n  twilio_account_sid: 'ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', // your Account SID (also put it in the Twilio credential)\n  only_from: '',                             // your text-back number in E.164, like +15551234567. Empty = watch every number on the account.\n\n  alert_webhook_url: '',                     // Slack or Discord incoming webhook, or any URL that takes a JSON POST. Empty = skip.\n                                             // Do NOT alert over the same SMS number. If texts are failing, that alert fails too.\n  realtime_callbacks: false,                 // true once your sends set StatusCallback to the Twilio Status Callback URL below.\n  callback_grace_minutes: 10,                // with callbacks on, the sweep waits this long before it alerts as a backup\n  unconfirmed_minutes: 20,                   // a text still \"sent\" after this long gets a soft warning\n  alert_unconfirmed: true,                   // false = only alert on real failures\n  lookback_minutes: 180,                     // how far back each sweep reads the Twilio log\n};\nfunction ran(name) { try { return $(name).isExecuted; } catch (e) { return false; } }\nlet kind = 'sweep', input = {};\nif (ran('Twilio Status Callback')) { kind = 'callback'; input = $('Twilio Status Callback').first().json.body || {}; }\nelse if (ran('Before You Text')) { kind = 'precheck'; const j = $('Before You Text').first().json; input = Object.assign({}, j.query || {}, j.body || {}); }\nelse if (ran('Sweep Now')) { kind = 'sweep'; input = { asked: true }; }\nreturn [{ json: { kind, settings, input, now_ms: Date.now() } }];\n"
+      }
+    },
+    {
+      "id": "da41aa21-e4e5-42a2-aaba-3b176c76b2aa",
+      "name": "Which Path?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        430
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "9985bf31-a4bf-427e-b986-4eeade0a56a9",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "callback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "callback"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "bfc8368a-30e3-4638-9f49-ba56776ba929",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "sweep",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "sweep"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "ef189d7b-ebf5-40bf-84d8-2975f610ec7d",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "precheck",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "precheck"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4761640e-fb31-4996-8193-c36c47d65078",
+      "name": "Check Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Text delivery watchdog rules (No BS AI). MIT license.\n// Shared by the n8n Code nodes, test_logic.js, and the demo page, so all three run the same code.\n// The one rule: \"sent\" is not \"delivered\". Only act on final states, and tell a person when a text did not land.\nconst TD = (() => {\n  // Twilio message statuses. Only the final ones mean anything for \"did it land?\".\n  const FINAL_OK = ['delivered', 'read'];\n  const FINAL_BAD = ['undelivered', 'failed'];\n  const IN_FLIGHT = ['accepted', 'scheduled', 'queued', 'sending', 'sent'];\n\n  // Plain-English reasons for the Twilio error codes a missed-call text-back actually hits.\n  // Twilio's docs say not to branch on error codes in code, so we only use them to explain, never to decide\n  // whether to alert. Any failed or undelivered text alerts, with or without a code we know.\n  // kind: what kind of problem. call_back: tell the owner to call. retry_text: is texting again worth it.\n  // every_text: this problem will hit every text from this number, not just this one.\n  const CODES = {\n    30006: { kind: 'landline', why: 'it is a landline, or the carrier cannot take texts', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21614: { kind: 'landline', why: 'it is not a mobile number', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21610: { kind: 'opted_out', why: 'this person replied STOP to you before', todo: 'Do not text. Call them back, they called you.', call_back: true, retry_text: false },\n    30034: { kind: 'registration', why: 'your number is not registered for US business texting (A2P 10DLC)', todo: 'Call them back now. Then finish A2P registration. Until it is approved, no US text from this number will arrive.', call_back: true, retry_text: false, every_text: true },\n    30035: { kind: 'registration', why: 'your number is still being set up for US business texting (A2P 10DLC)', todo: 'Call them back now. Texts start landing once the setup finishes.', call_back: true, retry_text: false, every_text: true },\n    30032: { kind: 'registration', why: 'your toll-free number is not verified for texting', todo: 'Call them back now. Then finish toll-free verification.', call_back: true, retry_text: false, every_text: true },\n    30018: { kind: 'registration', why: 'the destination network needs your sender ID registered first', todo: 'Call them back now. Then register the sender ID with your provider.', call_back: true, retry_text: false, every_text: true },\n    30007: { kind: 'filtered', why: 'Twilio or the carrier filtered it', todo: 'Call them back. Then check your A2P registration and the message wording against carrier rules.', call_back: true, retry_text: false },\n    30004: { kind: 'filtered', why: 'the destination is blocked from getting it (blocked number, phone off, landline, or carrier filtering)', todo: 'Call them back. Do not keep texting.', call_back: true, retry_text: false },\n    30450: { kind: 'filtered', why: 'Twilio fraud protection blocked it for now (usually 15 to 30 minutes)', todo: 'Call them back. A text after the block ends may work.', call_back: true, retry_text: true },\n    30003: { kind: 'unreachable', why: 'their phone is off or out of coverage', todo: 'Call them back. A text later may work.', call_back: true, retry_text: true },\n    30005: { kind: 'bad_number', why: 'the carrier does not know this number (it may no longer exist)', todo: 'Call them back to confirm the number.', call_back: true, retry_text: false },\n    21211: { kind: 'bad_number', why: 'the \"To\" number is not a valid phone number', todo: 'Check the number format (E.164, like +15551234567).', call_back: true, retry_text: false },\n    30008: { kind: 'carrier', why: 'the carrier gave an unknown error', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30017: { kind: 'carrier', why: 'the carrier network was congested', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30022: { kind: 'limit', why: 'you hit your US A2P 10DLC sending rate limit', todo: 'Call them back. Slow down sends or ask for a higher limit.', call_back: true, retry_text: true, every_text: true },\n    30023: { kind: 'limit', why: 'you hit your daily US A2P 10DLC message cap', todo: 'Call them back. Texts work again after the cap resets.', call_back: true, retry_text: true, every_text: true },\n    30027: { kind: 'limit', why: 'you hit the T-Mobile daily message limit', todo: 'Call them back. Texts work again after the limit resets.', call_back: true, retry_text: true, every_text: true },\n    30036: { kind: 'expired', why: 'it waited in the queue longer than its validity period and was not sent', todo: 'Call them back.', call_back: true, retry_text: true },\n    30001: { kind: 'account', why: 'your account sent too many at once (queue overflow)', todo: 'Call them back. Check what is sending so many texts.', call_back: true, retry_text: true, every_text: true },\n    30002: { kind: 'account', why: 'your messaging account is suspended', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30037: { kind: 'account', why: 'outbound texting is turned off on your account', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30010: { kind: 'account', why: 'the message price was above your max price setting', todo: 'Call them back. Raise or remove the max price.', call_back: true, retry_text: true },\n    30044: { kind: 'account', why: 'trial accounts can only send short messages', todo: 'Call them back. Upgrade the account before going live.', call_back: true, retry_text: false, every_text: true },\n  };\n\n  function explain(code, status) {\n    const c = code === null || code === undefined || code === '' ? null : Number(code);\n    const hit = c !== null && CODES[c];\n    if (hit) return { code: c, ...hit, every_text: !!hit.every_text };\n    if (status === 'unconfirmed') return { code: c, kind: 'unconfirmed', why: 'no delivery confirmation came back yet', todo: 'If it matters, call them. Some carriers never confirm, so this is a warning, not a failure.', call_back: true, retry_text: false, every_text: false };\n    return { code: c, kind: 'unknown', why: c ? 'Twilio error ' + c : 'the carrier did not say why', todo: 'Call them back. Then open this message in the Twilio log for details.', call_back: true, retry_text: false, every_text: false };\n  }\n\n  function normStatus(s) { return String(s || '').trim().toLowerCase(); }\n  function isFinal(s) { s = normStatus(s); return FINAL_OK.includes(s) || FINAL_BAD.includes(s) || s === 'canceled'; }\n\n  // E.164 to a readable US number. Others pass through.\n  function pretty(num) {\n    const s = String(num || '');\n    const m = /^\\+1(\\d{3})(\\d{3})(\\d{4})$/.exec(s);\n    return m ? '(' + m[1] + ') ' + m[2] + '-' + m[3] : (s || 'unknown number');\n  }\n\n  // Time in the business's timezone, never the server's.\n  function localTime(ms, tz) {\n    try {\n      return new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));\n    } catch (e) { return new Date(ms).toISOString(); }\n  }\n\n  function parseTime(v) {\n    if (v === null || v === undefined || v === '') return null;\n    if (typeof v === 'number') return v;\n    const ms = Date.parse(v);\n    return isFinite(ms) ? ms : null;\n  }\n\n  function alertText(a, settings) {\n    const s = settings || {};\n    const head = a.status === 'unconfirmed' ? 'Text NOT confirmed' : 'Text NOT delivered';\n    const when = a.at_ms ? ' (' + localTime(a.at_ms, s.timezone) + ')' : '';\n    let t = head + ' to ' + pretty(a.to) + when + '. Why: ' + a.why + '. Do this: ' + a.todo;\n    if (a.every_text) t += ' This blocks every text from ' + pretty(a.from) + ', not just this one.';\n    if (a.code) t += ' Twilio code ' + a.code + '.';\n    if (a.sid) t += ' Message ' + a.sid + '.';\n    if (s.business_name) t = '[' + s.business_name + '] ' + t;\n    return t;\n  }\n\n  function makeAlert(m, status, settings) {\n    const ex = explain(m.code, status);\n    const a = { sid: m.sid || null, to: m.to || null, from: m.from || null, status, code: ex.code, kind: ex.kind,\n      why: ex.why, todo: ex.todo, call_back: ex.call_back, retry_text: ex.retry_text, every_text: ex.every_text,\n      at_ms: m.at_ms || null };\n    a.text = alertText(a, settings);\n    return a;\n  }\n\n  // Drop old dedupe keys so static data does not grow forever.\n  function prune(map, nowMs, keepHours) {\n    const out = {};\n    const cut = nowMs - (keepHours || 48) * 3600000;\n    for (const k of Object.keys(map || {})) if (map[k] >= cut) out[k] = map[k];\n    return out;\n  }\n\n  // ---- Path 1: Twilio status callback (real time) ----\n  // body: the form fields Twilio posts (MessageSid, MessageStatus, ErrorCode, To, From).\n  // state: { alerted: { key: ms } } from workflow static data. Returns { action, alert?, state }.\n  // Non-final statuses are ignored, so callbacks that arrive out of order (\"sent\" after \"undelivered\") cannot undo anything.\n  function onCallback(body, state, settings, nowMs) {\n    const b = body || {};\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs) };\n    const sid = b.MessageSid || b.SmsSid || null;\n    const status = normStatus(b.MessageStatus || b.SmsStatus);\n    if (!sid || !status) return { action: 'ignored', reason: 'not a message status callback', state: st };\n    const s = settings || {};\n    // One switch decides who alerts on failures. Off = the sweep does it, and callbacks are just acknowledged.\n    if (s.realtime_callbacks === false) return { action: 'ignored', reason: 'realtime_callbacks is off, the sweep will catch it', sid, status, state: st };\n    if (s.only_from && b.From && b.From !== s.only_from) return { action: 'ignored', reason: 'different sender', sid, status, state: st };\n    if (FINAL_OK.includes(status)) return { action: 'delivered', sid, status, state: st };\n    if (!FINAL_BAD.includes(status)) return { action: 'ignored', reason: 'not final yet', sid, status, state: st };\n    const key = sid + ':bad';\n    if (st.alerted[key]) return { action: 'duplicate', sid, status, state: st };\n    st.alerted[key] = nowMs;\n    const alert = makeAlert({ sid, to: b.To, from: b.From, code: b.ErrorCode, at_ms: nowMs }, status, s);\n    return { action: 'alert', sid, status, alert, state: st };\n  }\n\n  // ---- Path 2: sweep of Twilio's own message log (backup, and catches texts that never confirm) ----\n  // messages: the \"messages\" array from GET /Messages.json (snake_case fields).\n  // state: { alerted: {...}, swept: { key: ms } }.\n  function sweep(messages, state, settings, nowMs) {\n    const s = settings || {};\n    const unconfirmedMin = Number(s.unconfirmed_minutes) > 0 ? Number(s.unconfirmed_minutes) : 20;\n    const graceMin = Number(s.callback_grace_minutes) >= 0 ? Number(s.callback_grace_minutes) : 10;\n    const lookMin = Number(s.lookback_minutes) > 0 ? Number(s.lookback_minutes) : 180;\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs), swept: prune((state && state.swept) || {}, nowMs) };\n    const alerts = [], counts = { checked: 0, delivered: 0, in_flight: 0, failed: 0, unconfirmed: 0, skipped: 0, already_alerted: 0, waiting_for_callback: 0 };\n    for (const m of messages || []) {\n      const dir = String(m.direction || '');\n      if (!dir.startsWith('outbound')) { counts.skipped++; continue; }\n      if (s.only_from && m.from !== s.only_from) { counts.skipped++; continue; }\n      const created = parseTime(m.date_created), sent = parseTime(m.date_sent), updated = parseTime(m.date_updated);\n      const born = sent || created;\n      if (born === null || born < nowMs - lookMin * 60000) { counts.skipped++; continue; }\n      counts.checked++;\n      const status = normStatus(m.status);\n      const sid = m.sid;\n      if (FINAL_OK.includes(status)) { counts.delivered++; continue; }\n      if (FINAL_BAD.includes(status)) {\n        counts.failed++;\n        const key = sid + ':bad';\n        if (st.alerted[key] || st.swept[key]) { counts.already_alerted++; continue; }\n        // If real-time callbacks are on, give the callback path time to alert first, so the owner gets one alert, not two.\n        if (s.realtime_callbacks && (updated || born) > nowMs - graceMin * 60000) { counts.waiting_for_callback++; continue; }\n        st.swept[key] = nowMs;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: m.error_code, at_ms: born }, status, s));\n        continue;\n      }\n      if (IN_FLIGHT.includes(status)) {\n        counts.in_flight++;\n        if (s.alert_unconfirmed === false) continue;\n        if (born > nowMs - unconfirmedMin * 60000) continue;\n        const key = sid + ':unconfirmed';\n        if (st.swept[key]) { counts.already_alerted++; continue; }\n        st.swept[key] = nowMs;\n        counts.unconfirmed++;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: null, at_ms: born }, 'unconfirmed', s));\n        continue;\n      }\n      counts.skipped++;\n    }\n    // Many failures for the same \"every text\" reason: one headline the owner cannot miss.\n    const systemic = {};\n    for (const a of alerts) if (a.every_text) systemic[a.kind + ':' + a.code] = (systemic[a.kind + ':' + a.code] || 0) + 1;\n    let headline = null;\n    const worst = Object.entries(systemic).sort((x, y) => y[1] - x[1])[0];\n    if (worst && worst[1] >= 2) {\n      const a = alerts.find(x => x.kind + ':' + x.code === worst[0]);\n      headline = (s.business_name ? '[' + s.business_name + '] ' : '') + worst[1] + ' texts failed for the same reason: ' + a.why + '. ' + a.todo;\n    }\n    return { alerts, headline, counts, state: st };\n  }\n\n  // Query for the sweep: Twilio filters by date sent with a \"DateSent>\" parameter (GMT).\n  function sweepQuery(settings, nowMs) {\n    const lookMin = Number((settings || {}).lookback_minutes) > 0 ? Number(settings.lookback_minutes) : 180;\n    const q = { 'DateSent>': new Date(nowMs - lookMin * 60000).toISOString().replace(/\\.\\d{3}Z$/, 'Z'), PageSize: 1000 };\n    if (settings && settings.only_from) q.From = settings.only_from;\n    return q;\n  }\n\n  // ---- Path 3: before you text (optional Twilio Lookup line type check) ----\n  // lookup: the JSON from GET https://lookups.twilio.com/v2/PhoneNumbers/{n}?Fields=line_type_intelligence\n  const TEXTABLE = { mobile: 'yes', nonFixedVoip: 'yes', fixedVoip: 'maybe', personal: 'maybe', unknown: 'maybe', tollFree: 'maybe',\n    landline: 'no', voicemail: 'no', pager: 'no', premium: 'no', sharedCost: 'no', uan: 'no' };\n  function precheck(lookup) {\n    const l = lookup || {};\n    if (l.valid === false) return { can_text: false, verdict: 'no', line_type: null, say: 'Not a valid phone number. Check it before you text or call.' };\n    const lti = l.line_type_intelligence || {};\n    const type = lti.type || null;\n    if (!type) return { can_text: true, verdict: 'maybe', line_type: null, say: 'Line type unknown. Text, and watch the delivery result.' };\n    const v = TEXTABLE[type] || 'maybe';\n    const say = v === 'yes' ? 'Mobile-type number. Text away.'\n      : v === 'no' ? 'This is a ' + type + ' number. It cannot get texts. Call them back instead.'\n      : 'This is a ' + type + ' number. Texts may not arrive. Text, and call if it does not deliver.';\n    return { can_text: v !== 'no', verdict: v, line_type: type, carrier: lti.carrier_name || null, say };\n  }\n\n  // ---- Demo data: a fake Twilio message log, times relative to now. Fake 555 numbers only. ----\n  // Same shape as GET /2010-04-01/Accounts/{sid}/Messages.json -> messages[].\n  function demoLog(nowMs, fromNumber) {\n    const from = fromNumber || '+15550100100';\n    const t = min => new Date(nowMs - min * 60000).toUTCString().replace('GMT', '+0000');\n    const row = (n, to, status, code, minAgo, extra) => Object.assign({\n      sid: 'SMdemo' + String(n).padStart(28, '0'), direction: 'outbound-api', from, to, status,\n      error_code: code, date_created: t(minAgo), date_sent: status === 'queued' ? null : t(minAgo), date_updated: t(Math.max(0, minAgo - 1)),\n      body: 'Sorry we missed your call. How can we help?' }, extra || {});\n    return [\n      row(1, '+15550100111', 'delivered', null, 50),\n      row(2, '+15550100122', 'undelivered', 30006, 42),\n      row(3, '+15550100133', 'undelivered', 30034, 35),\n      row(4, '+15550100144', 'undelivered', 30034, 33),\n      row(5, '+15550100155', 'failed', 30007, 28),\n      row(6, '+15550100166', 'sent', null, 45),\n      row(7, '+15550100177', 'sent', null, 3),\n      row(8, '+15550100188', 'undelivered', 30003, 15),\n      row(9, '+15550100199', 'received', null, 20, { direction: 'inbound', from: '+15550100199', to: from }),\n      row(10, '+15550100110', 'undelivered', 30006, 400),\n    ];\n  }\n\n  // Demo Lookup: fake line types for fake numbers, same shape as Twilio Lookup v2.\n  function demoLookup(num) {\n    const n = String(num || '');\n    const valid = /^\\+1555\\d{7}$/.test(n);\n    const last = n.slice(-1);\n    const type = !valid ? null : ({ '2': 'landline', '6': 'fixedVoip', '9': 'nonFixedVoip' })[last] || 'mobile';\n    return { phone_number: n, valid, line_type_intelligence: valid ? { type, carrier_name: 'Demo Carrier', error_code: null } : null };\n  }\n\n  return { CODES, FINAL_OK, FINAL_BAD, IN_FLIGHT, explain, isFinal, normStatus, pretty, localTime, alertText, makeAlert,\n    onCallback, sweep, sweepQuery, precheck, prune, parseTime, demoLog, demoLookup };\n})();\n\n// Twilio posts here every time a message changes status. Only final failures alert.\nconst j = $input.first().json;\nconst sd = $getWorkflowStaticData('global');\nconst r = TD.onCallback(j.input, { alerted: sd.alerted }, j.settings, j.now_ms);\nsd.alerted = r.state.alerted;\nreturn [{ json: { action: r.action, reason: r.reason || null, sid: r.sid || null, status: r.status || null, alert: r.alert || null } }];\n"
+      }
+    },
+    {
+      "id": "b30b1dcb-cb6b-4738-8a6c-f6f4e41f2941",
+      "name": "Reply 200 to Twilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        120
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "63fd7639-57d9-4474-92ab-8dc6e6ee33d2",
+      "name": "Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "1847e489-28a1-498d-9de1-be71ef1a01db",
+              "leftValue": "={{ !!$json.alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f025a093-5314-41bc-a0ed-0a006d0e17e2",
+      "name": "Callback Alert Item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const a = $input.first().json.alert;\nreturn [{ json: { text: a.text, alert: a } }];\n"
+      }
+    },
+    {
+      "id": "f2c9e482-32c3-464d-92e9-636d49fc845b",
+      "name": "Demo Mode?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        740,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "41306953-4039-4bb5-a55f-3819dad70882",
+              "leftValue": "={{ $json.settings.demo_mode === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ecd059fe-946d-40bf-bba2-9005af3a784a",
+      "name": "Demo Message Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        320
+      ],
+      "parameters": {
+        "jsCode": "// Text delivery watchdog rules (No BS AI). MIT license.\n// Shared by the n8n Code nodes, test_logic.js, and the demo page, so all three run the same code.\n// The one rule: \"sent\" is not \"delivered\". Only act on final states, and tell a person when a text did not land.\nconst TD = (() => {\n  // Twilio message statuses. Only the final ones mean anything for \"did it land?\".\n  const FINAL_OK = ['delivered', 'read'];\n  const FINAL_BAD = ['undelivered', 'failed'];\n  const IN_FLIGHT = ['accepted', 'scheduled', 'queued', 'sending', 'sent'];\n\n  // Plain-English reasons for the Twilio error codes a missed-call text-back actually hits.\n  // Twilio's docs say not to branch on error codes in code, so we only use them to explain, never to decide\n  // whether to alert. Any failed or undelivered text alerts, with or without a code we know.\n  // kind: what kind of problem. call_back: tell the owner to call. retry_text: is texting again worth it.\n  // every_text: this problem will hit every text from this number, not just this one.\n  const CODES = {\n    30006: { kind: 'landline', why: 'it is a landline, or the carrier cannot take texts', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21614: { kind: 'landline', why: 'it is not a mobile number', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21610: { kind: 'opted_out', why: 'this person replied STOP to you before', todo: 'Do not text. Call them back, they called you.', call_back: true, retry_text: false },\n    30034: { kind: 'registration', why: 'your number is not registered for US business texting (A2P 10DLC)', todo: 'Call them back now. Then finish A2P registration. Until it is approved, no US text from this number will arrive.', call_back: true, retry_text: false, every_text: true },\n    30035: { kind: 'registration', why: 'your number is still being set up for US business texting (A2P 10DLC)', todo: 'Call them back now. Texts start landing once the setup finishes.', call_back: true, retry_text: false, every_text: true },\n    30032: { kind: 'registration', why: 'your toll-free number is not verified for texting', todo: 'Call them back now. Then finish toll-free verification.', call_back: true, retry_text: false, every_text: true },\n    30018: { kind: 'registration', why: 'the destination network needs your sender ID registered first', todo: 'Call them back now. Then register the sender ID with your provider.', call_back: true, retry_text: false, every_text: true },\n    30007: { kind: 'filtered', why: 'Twilio or the carrier filtered it', todo: 'Call them back. Then check your A2P registration and the message wording against carrier rules.', call_back: true, retry_text: false },\n    30004: { kind: 'filtered', why: 'the destination is blocked from getting it (blocked number, phone off, landline, or carrier filtering)', todo: 'Call them back. Do not keep texting.', call_back: true, retry_text: false },\n    30450: { kind: 'filtered', why: 'Twilio fraud protection blocked it for now (usually 15 to 30 minutes)', todo: 'Call them back. A text after the block ends may work.', call_back: true, retry_text: true },\n    30003: { kind: 'unreachable', why: 'their phone is off or out of coverage', todo: 'Call them back. A text later may work.', call_back: true, retry_text: true },\n    30005: { kind: 'bad_number', why: 'the carrier does not know this number (it may no longer exist)', todo: 'Call them back to confirm the number.', call_back: true, retry_text: false },\n    21211: { kind: 'bad_number', why: 'the \"To\" number is not a valid phone number', todo: 'Check the number format (E.164, like +15551234567).', call_back: true, retry_text: false },\n    30008: { kind: 'carrier', why: 'the carrier gave an unknown error', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30017: { kind: 'carrier', why: 'the carrier network was congested', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30022: { kind: 'limit', why: 'you hit your US A2P 10DLC sending rate limit', todo: 'Call them back. Slow down sends or ask for a higher limit.', call_back: true, retry_text: true, every_text: true },\n    30023: { kind: 'limit', why: 'you hit your daily US A2P 10DLC message cap', todo: 'Call them back. Texts work again after the cap resets.', call_back: true, retry_text: true, every_text: true },\n    30027: { kind: 'limit', why: 'you hit the T-Mobile daily message limit', todo: 'Call them back. Texts work again after the limit resets.', call_back: true, retry_text: true, every_text: true },\n    30036: { kind: 'expired', why: 'it waited in the queue longer than its validity period and was not sent', todo: 'Call them back.', call_back: true, retry_text: true },\n    30001: { kind: 'account', why: 'your account sent too many at once (queue overflow)', todo: 'Call them back. Check what is sending so many texts.', call_back: true, retry_text: true, every_text: true },\n    30002: { kind: 'account', why: 'your messaging account is suspended', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30037: { kind: 'account', why: 'outbound texting is turned off on your account', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30010: { kind: 'account', why: 'the message price was above your max price setting', todo: 'Call them back. Raise or remove the max price.', call_back: true, retry_text: true },\n    30044: { kind: 'account', why: 'trial accounts can only send short messages', todo: 'Call them back. Upgrade the account before going live.', call_back: true, retry_text: false, every_text: true },\n  };\n\n  function explain(code, status) {\n    const c = code === null || code === undefined || code === '' ? null : Number(code);\n    const hit = c !== null && CODES[c];\n    if (hit) return { code: c, ...hit, every_text: !!hit.every_text };\n    if (status === 'unconfirmed') return { code: c, kind: 'unconfirmed', why: 'no delivery confirmation came back yet', todo: 'If it matters, call them. Some carriers never confirm, so this is a warning, not a failure.', call_back: true, retry_text: false, every_text: false };\n    return { code: c, kind: 'unknown', why: c ? 'Twilio error ' + c : 'the carrier did not say why', todo: 'Call them back. Then open this message in the Twilio log for details.', call_back: true, retry_text: false, every_text: false };\n  }\n\n  function normStatus(s) { return String(s || '').trim().toLowerCase(); }\n  function isFinal(s) { s = normStatus(s); return FINAL_OK.includes(s) || FINAL_BAD.includes(s) || s === 'canceled'; }\n\n  // E.164 to a readable US number. Others pass through.\n  function pretty(num) {\n    const s = String(num || '');\n    const m = /^\\+1(\\d{3})(\\d{3})(\\d{4})$/.exec(s);\n    return m ? '(' + m[1] + ') ' + m[2] + '-' + m[3] : (s || 'unknown number');\n  }\n\n  // Time in the business's timezone, never the server's.\n  function localTime(ms, tz) {\n    try {\n      return new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));\n    } catch (e) { return new Date(ms).toISOString(); }\n  }\n\n  function parseTime(v) {\n    if (v === null || v === undefined || v === '') return null;\n    if (typeof v === 'number') return v;\n    const ms = Date.parse(v);\n    return isFinite(ms) ? ms : null;\n  }\n\n  function alertText(a, settings) {\n    const s = settings || {};\n    const head = a.status === 'unconfirmed' ? 'Text NOT confirmed' : 'Text NOT delivered';\n    const when = a.at_ms ? ' (' + localTime(a.at_ms, s.timezone) + ')' : '';\n    let t = head + ' to ' + pretty(a.to) + when + '. Why: ' + a.why + '. Do this: ' + a.todo;\n    if (a.every_text) t += ' This blocks every text from ' + pretty(a.from) + ', not just this one.';\n    if (a.code) t += ' Twilio code ' + a.code + '.';\n    if (a.sid) t += ' Message ' + a.sid + '.';\n    if (s.business_name) t = '[' + s.business_name + '] ' + t;\n    return t;\n  }\n\n  function makeAlert(m, status, settings) {\n    const ex = explain(m.code, status);\n    const a = { sid: m.sid || null, to: m.to || null, from: m.from || null, status, code: ex.code, kind: ex.kind,\n      why: ex.why, todo: ex.todo, call_back: ex.call_back, retry_text: ex.retry_text, every_text: ex.every_text,\n      at_ms: m.at_ms || null };\n    a.text = alertText(a, settings);\n    return a;\n  }\n\n  // Drop old dedupe keys so static data does not grow forever.\n  function prune(map, nowMs, keepHours) {\n    const out = {};\n    const cut = nowMs - (keepHours || 48) * 3600000;\n    for (const k of Object.keys(map || {})) if (map[k] >= cut) out[k] = map[k];\n    return out;\n  }\n\n  // ---- Path 1: Twilio status callback (real time) ----\n  // body: the form fields Twilio posts (MessageSid, MessageStatus, ErrorCode, To, From).\n  // state: { alerted: { key: ms } } from workflow static data. Returns { action, alert?, state }.\n  // Non-final statuses are ignored, so callbacks that arrive out of order (\"sent\" after \"undelivered\") cannot undo anything.\n  function onCallback(body, state, settings, nowMs) {\n    const b = body || {};\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs) };\n    const sid = b.MessageSid || b.SmsSid || null;\n    const status = normStatus(b.MessageStatus || b.SmsStatus);\n    if (!sid || !status) return { action: 'ignored', reason: 'not a message status callback', state: st };\n    const s = settings || {};\n    // One switch decides who alerts on failures. Off = the sweep does it, and callbacks are just acknowledged.\n    if (s.realtime_callbacks === false) return { action: 'ignored', reason: 'realtime_callbacks is off, the sweep will catch it', sid, status, state: st };\n    if (s.only_from && b.From && b.From !== s.only_from) return { action: 'ignored', reason: 'different sender', sid, status, state: st };\n    if (FINAL_OK.includes(status)) return { action: 'delivered', sid, status, state: st };\n    if (!FINAL_BAD.includes(status)) return { action: 'ignored', reason: 'not final yet', sid, status, state: st };\n    const key = sid + ':bad';\n    if (st.alerted[key]) return { action: 'duplicate', sid, status, state: st };\n    st.alerted[key] = nowMs;\n    const alert = makeAlert({ sid, to: b.To, from: b.From, code: b.ErrorCode, at_ms: nowMs }, status, s);\n    return { action: 'alert', sid, status, alert, state: st };\n  }\n\n  // ---- Path 2: sweep of Twilio's own message log (backup, and catches texts that never confirm) ----\n  // messages: the \"messages\" array from GET /Messages.json (snake_case fields).\n  // state: { alerted: {...}, swept: { key: ms } }.\n  function sweep(messages, state, settings, nowMs) {\n    const s = settings || {};\n    const unconfirmedMin = Number(s.unconfirmed_minutes) > 0 ? Number(s.unconfirmed_minutes) : 20;\n    const graceMin = Number(s.callback_grace_minutes) >= 0 ? Number(s.callback_grace_minutes) : 10;\n    const lookMin = Number(s.lookback_minutes) > 0 ? Number(s.lookback_minutes) : 180;\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs), swept: prune((state && state.swept) || {}, nowMs) };\n    const alerts = [], counts = { checked: 0, delivered: 0, in_flight: 0, failed: 0, unconfirmed: 0, skipped: 0, already_alerted: 0, waiting_for_callback: 0 };\n    for (const m of messages || []) {\n      const dir = String(m.direction || '');\n      if (!dir.startsWith('outbound')) { counts.skipped++; continue; }\n      if (s.only_from && m.from !== s.only_from) { counts.skipped++; continue; }\n      const created = parseTime(m.date_created), sent = parseTime(m.date_sent), updated = parseTime(m.date_updated);\n      const born = sent || created;\n      if (born === null || born < nowMs - lookMin * 60000) { counts.skipped++; continue; }\n      counts.checked++;\n      const status = normStatus(m.status);\n      const sid = m.sid;\n      if (FINAL_OK.includes(status)) { counts.delivered++; continue; }\n      if (FINAL_BAD.includes(status)) {\n        counts.failed++;\n        const key = sid + ':bad';\n        if (st.alerted[key] || st.swept[key]) { counts.already_alerted++; continue; }\n        // If real-time callbacks are on, give the callback path time to alert first, so the owner gets one alert, not two.\n        if (s.realtime_callbacks && (updated || born) > nowMs - graceMin * 60000) { counts.waiting_for_callback++; continue; }\n        st.swept[key] = nowMs;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: m.error_code, at_ms: born }, status, s));\n        continue;\n      }\n      if (IN_FLIGHT.includes(status)) {\n        counts.in_flight++;\n        if (s.alert_unconfirmed === false) continue;\n        if (born > nowMs - unconfirmedMin * 60000) continue;\n        const key = sid + ':unconfirmed';\n        if (st.swept[key]) { counts.already_alerted++; continue; }\n        st.swept[key] = nowMs;\n        counts.unconfirmed++;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: null, at_ms: born }, 'unconfirmed', s));\n        continue;\n      }\n      counts.skipped++;\n    }\n    // Many failures for the same \"every text\" reason: one headline the owner cannot miss.\n    const systemic = {};\n    for (const a of alerts) if (a.every_text) systemic[a.kind + ':' + a.code] = (systemic[a.kind + ':' + a.code] || 0) + 1;\n    let headline = null;\n    const worst = Object.entries(systemic).sort((x, y) => y[1] - x[1])[0];\n    if (worst && worst[1] >= 2) {\n      const a = alerts.find(x => x.kind + ':' + x.code === worst[0]);\n      headline = (s.business_name ? '[' + s.business_name + '] ' : '') + worst[1] + ' texts failed for the same reason: ' + a.why + '. ' + a.todo;\n    }\n    return { alerts, headline, counts, state: st };\n  }\n\n  // Query for the sweep: Twilio filters by date sent with a \"DateSent>\" parameter (GMT).\n  function sweepQuery(settings, nowMs) {\n    const lookMin = Number((settings || {}).lookback_minutes) > 0 ? Number(settings.lookback_minutes) : 180;\n    const q = { 'DateSent>': new Date(nowMs - lookMin * 60000).toISOString().replace(/\\.\\d{3}Z$/, 'Z'), PageSize: 1000 };\n    if (settings && settings.only_from) q.From = settings.only_from;\n    return q;\n  }\n\n  // ---- Path 3: before you text (optional Twilio Lookup line type check) ----\n  // lookup: the JSON from GET https://lookups.twilio.com/v2/PhoneNumbers/{n}?Fields=line_type_intelligence\n  const TEXTABLE = { mobile: 'yes', nonFixedVoip: 'yes', fixedVoip: 'maybe', personal: 'maybe', unknown: 'maybe', tollFree: 'maybe',\n    landline: 'no', voicemail: 'no', pager: 'no', premium: 'no', sharedCost: 'no', uan: 'no' };\n  function precheck(lookup) {\n    const l = lookup || {};\n    if (l.valid === false) return { can_text: false, verdict: 'no', line_type: null, say: 'Not a valid phone number. Check it before you text or call.' };\n    const lti = l.line_type_intelligence || {};\n    const type = lti.type || null;\n    if (!type) return { can_text: true, verdict: 'maybe', line_type: null, say: 'Line type unknown. Text, and watch the delivery result.' };\n    const v = TEXTABLE[type] || 'maybe';\n    const say = v === 'yes' ? 'Mobile-type number. Text away.'\n      : v === 'no' ? 'This is a ' + type + ' number. It cannot get texts. Call them back instead.'\n      : 'This is a ' + type + ' number. Texts may not arrive. Text, and call if it does not deliver.';\n    return { can_text: v !== 'no', verdict: v, line_type: type, carrier: lti.carrier_name || null, say };\n  }\n\n  // ---- Demo data: a fake Twilio message log, times relative to now. Fake 555 numbers only. ----\n  // Same shape as GET /2010-04-01/Accounts/{sid}/Messages.json -> messages[].\n  function demoLog(nowMs, fromNumber) {\n    const from = fromNumber || '+15550100100';\n    const t = min => new Date(nowMs - min * 60000).toUTCString().replace('GMT', '+0000');\n    const row = (n, to, status, code, minAgo, extra) => Object.assign({\n      sid: 'SMdemo' + String(n).padStart(28, '0'), direction: 'outbound-api', from, to, status,\n      error_code: code, date_created: t(minAgo), date_sent: status === 'queued' ? null : t(minAgo), date_updated: t(Math.max(0, minAgo - 1)),\n      body: 'Sorry we missed your call. How can we help?' }, extra || {});\n    return [\n      row(1, '+15550100111', 'delivered', null, 50),\n      row(2, '+15550100122', 'undelivered', 30006, 42),\n      row(3, '+15550100133', 'undelivered', 30034, 35),\n      row(4, '+15550100144', 'undelivered', 30034, 33),\n      row(5, '+15550100155', 'failed', 30007, 28),\n      row(6, '+15550100166', 'sent', null, 45),\n      row(7, '+15550100177', 'sent', null, 3),\n      row(8, '+15550100188', 'undelivered', 30003, 15),\n      row(9, '+15550100199', 'received', null, 20, { direction: 'inbound', from: '+15550100199', to: from }),\n      row(10, '+15550100110', 'undelivered', 30006, 400),\n    ];\n  }\n\n  // Demo Lookup: fake line types for fake numbers, same shape as Twilio Lookup v2.\n  function demoLookup(num) {\n    const n = String(num || '');\n    const valid = /^\\+1555\\d{7}$/.test(n);\n    const last = n.slice(-1);\n    const type = !valid ? null : ({ '2': 'landline', '6': 'fixedVoip', '9': 'nonFixedVoip' })[last] || 'mobile';\n    return { phone_number: n, valid, line_type_intelligence: valid ? { type, carrier_name: 'Demo Carrier', error_code: null } : null };\n  }\n\n  return { CODES, FINAL_OK, FINAL_BAD, IN_FLIGHT, explain, isFinal, normStatus, pretty, localTime, alertText, makeAlert,\n    onCallback, sweep, sweepQuery, precheck, prune, parseTime, demoLog, demoLookup };\n})();\n\n// Demo mode: a fake Twilio message log, same shape as GET /Messages.json.\nconst j = $input.first().json;\nreturn [{ json: { messages: TD.demoLog(j.now_ms, j.settings.only_from || undefined) } }];\n"
+      }
+    },
+    {
+      "id": "de105a19-a2a4-4115-9a42-fcf4bffed899",
+      "name": "Twilio: List Messages",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        480
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.twilio.com/2010-04-01/Accounts/{{ $json.settings.twilio_account_sid }}/Messages.json",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "twilioApi",
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify(Object.assign({ 'DateSent>': new Date($json.now_ms - ($json.settings.lookback_minutes || 180) * 60000).toISOString().replace(/\\.\\d{3}Z$/, 'Z'), PageSize: 1000 }, $json.settings.only_from ? { From: $json.settings.only_from } : {})) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "9835497c-0100-40cb-b465-173b2408e15e",
+      "name": "Check Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Text delivery watchdog rules (No BS AI). MIT license.\n// Shared by the n8n Code nodes, test_logic.js, and the demo page, so all three run the same code.\n// The one rule: \"sent\" is not \"delivered\". Only act on final states, and tell a person when a text did not land.\nconst TD = (() => {\n  // Twilio message statuses. Only the final ones mean anything for \"did it land?\".\n  const FINAL_OK = ['delivered', 'read'];\n  const FINAL_BAD = ['undelivered', 'failed'];\n  const IN_FLIGHT = ['accepted', 'scheduled', 'queued', 'sending', 'sent'];\n\n  // Plain-English reasons for the Twilio error codes a missed-call text-back actually hits.\n  // Twilio's docs say not to branch on error codes in code, so we only use them to explain, never to decide\n  // whether to alert. Any failed or undelivered text alerts, with or without a code we know.\n  // kind: what kind of problem. call_back: tell the owner to call. retry_text: is texting again worth it.\n  // every_text: this problem will hit every text from this number, not just this one.\n  const CODES = {\n    30006: { kind: 'landline', why: 'it is a landline, or the carrier cannot take texts', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21614: { kind: 'landline', why: 'it is not a mobile number', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21610: { kind: 'opted_out', why: 'this person replied STOP to you before', todo: 'Do not text. Call them back, they called you.', call_back: true, retry_text: false },\n    30034: { kind: 'registration', why: 'your number is not registered for US business texting (A2P 10DLC)', todo: 'Call them back now. Then finish A2P registration. Until it is approved, no US text from this number will arrive.', call_back: true, retry_text: false, every_text: true },\n    30035: { kind: 'registration', why: 'your number is still being set up for US business texting (A2P 10DLC)', todo: 'Call them back now. Texts start landing once the setup finishes.', call_back: true, retry_text: false, every_text: true },\n    30032: { kind: 'registration', why: 'your toll-free number is not verified for texting', todo: 'Call them back now. Then finish toll-free verification.', call_back: true, retry_text: false, every_text: true },\n    30018: { kind: 'registration', why: 'the destination network needs your sender ID registered first', todo: 'Call them back now. Then register the sender ID with your provider.', call_back: true, retry_text: false, every_text: true },\n    30007: { kind: 'filtered', why: 'Twilio or the carrier filtered it', todo: 'Call them back. Then check your A2P registration and the message wording against carrier rules.', call_back: true, retry_text: false },\n    30004: { kind: 'filtered', why: 'the destination is blocked from getting it (blocked number, phone off, landline, or carrier filtering)', todo: 'Call them back. Do not keep texting.', call_back: true, retry_text: false },\n    30450: { kind: 'filtered', why: 'Twilio fraud protection blocked it for now (usually 15 to 30 minutes)', todo: 'Call them back. A text after the block ends may work.', call_back: true, retry_text: true },\n    30003: { kind: 'unreachable', why: 'their phone is off or out of coverage', todo: 'Call them back. A text later may work.', call_back: true, retry_text: true },\n    30005: { kind: 'bad_number', why: 'the carrier does not know this number (it may no longer exist)', todo: 'Call them back to confirm the number.', call_back: true, retry_text: false },\n    21211: { kind: 'bad_number', why: 'the \"To\" number is not a valid phone number', todo: 'Check the number format (E.164, like +15551234567).', call_back: true, retry_text: false },\n    30008: { kind: 'carrier', why: 'the carrier gave an unknown error', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30017: { kind: 'carrier', why: 'the carrier network was congested', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30022: { kind: 'limit', why: 'you hit your US A2P 10DLC sending rate limit', todo: 'Call them back. Slow down sends or ask for a higher limit.', call_back: true, retry_text: true, every_text: true },\n    30023: { kind: 'limit', why: 'you hit your daily US A2P 10DLC message cap', todo: 'Call them back. Texts work again after the cap resets.', call_back: true, retry_text: true, every_text: true },\n    30027: { kind: 'limit', why: 'you hit the T-Mobile daily message limit', todo: 'Call them back. Texts work again after the limit resets.', call_back: true, retry_text: true, every_text: true },\n    30036: { kind: 'expired', why: 'it waited in the queue longer than its validity period and was not sent', todo: 'Call them back.', call_back: true, retry_text: true },\n    30001: { kind: 'account', why: 'your account sent too many at once (queue overflow)', todo: 'Call them back. Check what is sending so many texts.', call_back: true, retry_text: true, every_text: true },\n    30002: { kind: 'account', why: 'your messaging account is suspended', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30037: { kind: 'account', why: 'outbound texting is turned off on your account', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30010: { kind: 'account', why: 'the message price was above your max price setting', todo: 'Call them back. Raise or remove the max price.', call_back: true, retry_text: true },\n    30044: { kind: 'account', why: 'trial accounts can only send short messages', todo: 'Call them back. Upgrade the account before going live.', call_back: true, retry_text: false, every_text: true },\n  };\n\n  function explain(code, status) {\n    const c = code === null || code === undefined || code === '' ? null : Number(code);\n    const hit = c !== null && CODES[c];\n    if (hit) return { code: c, ...hit, every_text: !!hit.every_text };\n    if (status === 'unconfirmed') return { code: c, kind: 'unconfirmed', why: 'no delivery confirmation came back yet', todo: 'If it matters, call them. Some carriers never confirm, so this is a warning, not a failure.', call_back: true, retry_text: false, every_text: false };\n    return { code: c, kind: 'unknown', why: c ? 'Twilio error ' + c : 'the carrier did not say why', todo: 'Call them back. Then open this message in the Twilio log for details.', call_back: true, retry_text: false, every_text: false };\n  }\n\n  function normStatus(s) { return String(s || '').trim().toLowerCase(); }\n  function isFinal(s) { s = normStatus(s); return FINAL_OK.includes(s) || FINAL_BAD.includes(s) || s === 'canceled'; }\n\n  // E.164 to a readable US number. Others pass through.\n  function pretty(num) {\n    const s = String(num || '');\n    const m = /^\\+1(\\d{3})(\\d{3})(\\d{4})$/.exec(s);\n    return m ? '(' + m[1] + ') ' + m[2] + '-' + m[3] : (s || 'unknown number');\n  }\n\n  // Time in the business's timezone, never the server's.\n  function localTime(ms, tz) {\n    try {\n      return new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));\n    } catch (e) { return new Date(ms).toISOString(); }\n  }\n\n  function parseTime(v) {\n    if (v === null || v === undefined || v === '') return null;\n    if (typeof v === 'number') return v;\n    const ms = Date.parse(v);\n    return isFinite(ms) ? ms : null;\n  }\n\n  function alertText(a, settings) {\n    const s = settings || {};\n    const head = a.status === 'unconfirmed' ? 'Text NOT confirmed' : 'Text NOT delivered';\n    const when = a.at_ms ? ' (' + localTime(a.at_ms, s.timezone) + ')' : '';\n    let t = head + ' to ' + pretty(a.to) + when + '. Why: ' + a.why + '. Do this: ' + a.todo;\n    if (a.every_text) t += ' This blocks every text from ' + pretty(a.from) + ', not just this one.';\n    if (a.code) t += ' Twilio code ' + a.code + '.';\n    if (a.sid) t += ' Message ' + a.sid + '.';\n    if (s.business_name) t = '[' + s.business_name + '] ' + t;\n    return t;\n  }\n\n  function makeAlert(m, status, settings) {\n    const ex = explain(m.code, status);\n    const a = { sid: m.sid || null, to: m.to || null, from: m.from || null, status, code: ex.code, kind: ex.kind,\n      why: ex.why, todo: ex.todo, call_back: ex.call_back, retry_text: ex.retry_text, every_text: ex.every_text,\n      at_ms: m.at_ms || null };\n    a.text = alertText(a, settings);\n    return a;\n  }\n\n  // Drop old dedupe keys so static data does not grow forever.\n  function prune(map, nowMs, keepHours) {\n    const out = {};\n    const cut = nowMs - (keepHours || 48) * 3600000;\n    for (const k of Object.keys(map || {})) if (map[k] >= cut) out[k] = map[k];\n    return out;\n  }\n\n  // ---- Path 1: Twilio status callback (real time) ----\n  // body: the form fields Twilio posts (MessageSid, MessageStatus, ErrorCode, To, From).\n  // state: { alerted: { key: ms } } from workflow static data. Returns { action, alert?, state }.\n  // Non-final statuses are ignored, so callbacks that arrive out of order (\"sent\" after \"undelivered\") cannot undo anything.\n  function onCallback(body, state, settings, nowMs) {\n    const b = body || {};\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs) };\n    const sid = b.MessageSid || b.SmsSid || null;\n    const status = normStatus(b.MessageStatus || b.SmsStatus);\n    if (!sid || !status) return { action: 'ignored', reason: 'not a message status callback', state: st };\n    const s = settings || {};\n    // One switch decides who alerts on failures. Off = the sweep does it, and callbacks are just acknowledged.\n    if (s.realtime_callbacks === false) return { action: 'ignored', reason: 'realtime_callbacks is off, the sweep will catch it', sid, status, state: st };\n    if (s.only_from && b.From && b.From !== s.only_from) return { action: 'ignored', reason: 'different sender', sid, status, state: st };\n    if (FINAL_OK.includes(status)) return { action: 'delivered', sid, status, state: st };\n    if (!FINAL_BAD.includes(status)) return { action: 'ignored', reason: 'not final yet', sid, status, state: st };\n    const key = sid + ':bad';\n    if (st.alerted[key]) return { action: 'duplicate', sid, status, state: st };\n    st.alerted[key] = nowMs;\n    const alert = makeAlert({ sid, to: b.To, from: b.From, code: b.ErrorCode, at_ms: nowMs }, status, s);\n    return { action: 'alert', sid, status, alert, state: st };\n  }\n\n  // ---- Path 2: sweep of Twilio's own message log (backup, and catches texts that never confirm) ----\n  // messages: the \"messages\" array from GET /Messages.json (snake_case fields).\n  // state: { alerted: {...}, swept: { key: ms } }.\n  function sweep(messages, state, settings, nowMs) {\n    const s = settings || {};\n    const unconfirmedMin = Number(s.unconfirmed_minutes) > 0 ? Number(s.unconfirmed_minutes) : 20;\n    const graceMin = Number(s.callback_grace_minutes) >= 0 ? Number(s.callback_grace_minutes) : 10;\n    const lookMin = Number(s.lookback_minutes) > 0 ? Number(s.lookback_minutes) : 180;\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs), swept: prune((state && state.swept) || {}, nowMs) };\n    const alerts = [], counts = { checked: 0, delivered: 0, in_flight: 0, failed: 0, unconfirmed: 0, skipped: 0, already_alerted: 0, waiting_for_callback: 0 };\n    for (const m of messages || []) {\n      const dir = String(m.direction || '');\n      if (!dir.startsWith('outbound')) { counts.skipped++; continue; }\n      if (s.only_from && m.from !== s.only_from) { counts.skipped++; continue; }\n      const created = parseTime(m.date_created), sent = parseTime(m.date_sent), updated = parseTime(m.date_updated);\n      const born = sent || created;\n      if (born === null || born < nowMs - lookMin * 60000) { counts.skipped++; continue; }\n      counts.checked++;\n      const status = normStatus(m.status);\n      const sid = m.sid;\n      if (FINAL_OK.includes(status)) { counts.delivered++; continue; }\n      if (FINAL_BAD.includes(status)) {\n        counts.failed++;\n        const key = sid + ':bad';\n        if (st.alerted[key] || st.swept[key]) { counts.already_alerted++; continue; }\n        // If real-time callbacks are on, give the callback path time to alert first, so the owner gets one alert, not two.\n        if (s.realtime_callbacks && (updated || born) > nowMs - graceMin * 60000) { counts.waiting_for_callback++; continue; }\n        st.swept[key] = nowMs;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: m.error_code, at_ms: born }, status, s));\n        continue;\n      }\n      if (IN_FLIGHT.includes(status)) {\n        counts.in_flight++;\n        if (s.alert_unconfirmed === false) continue;\n        if (born > nowMs - unconfirmedMin * 60000) continue;\n        const key = sid + ':unconfirmed';\n        if (st.swept[key]) { counts.already_alerted++; continue; }\n        st.swept[key] = nowMs;\n        counts.unconfirmed++;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: null, at_ms: born }, 'unconfirmed', s));\n        continue;\n      }\n      counts.skipped++;\n    }\n    // Many failures for the same \"every text\" reason: one headline the owner cannot miss.\n    const systemic = {};\n    for (const a of alerts) if (a.every_text) systemic[a.kind + ':' + a.code] = (systemic[a.kind + ':' + a.code] || 0) + 1;\n    let headline = null;\n    const worst = Object.entries(systemic).sort((x, y) => y[1] - x[1])[0];\n    if (worst && worst[1] >= 2) {\n      const a = alerts.find(x => x.kind + ':' + x.code === worst[0]);\n      headline = (s.business_name ? '[' + s.business_name + '] ' : '') + worst[1] + ' texts failed for the same reason: ' + a.why + '. ' + a.todo;\n    }\n    return { alerts, headline, counts, state: st };\n  }\n\n  // Query for the sweep: Twilio filters by date sent with a \"DateSent>\" parameter (GMT).\n  function sweepQuery(settings, nowMs) {\n    const lookMin = Number((settings || {}).lookback_minutes) > 0 ? Number(settings.lookback_minutes) : 180;\n    const q = { 'DateSent>': new Date(nowMs - lookMin * 60000).toISOString().replace(/\\.\\d{3}Z$/, 'Z'), PageSize: 1000 };\n    if (settings && settings.only_from) q.From = settings.only_from;\n    return q;\n  }\n\n  // ---- Path 3: before you text (optional Twilio Lookup line type check) ----\n  // lookup: the JSON from GET https://lookups.twilio.com/v2/PhoneNumbers/{n}?Fields=line_type_intelligence\n  const TEXTABLE = { mobile: 'yes', nonFixedVoip: 'yes', fixedVoip: 'maybe', personal: 'maybe', unknown: 'maybe', tollFree: 'maybe',\n    landline: 'no', voicemail: 'no', pager: 'no', premium: 'no', sharedCost: 'no', uan: 'no' };\n  function precheck(lookup) {\n    const l = lookup || {};\n    if (l.valid === false) return { can_text: false, verdict: 'no', line_type: null, say: 'Not a valid phone number. Check it before you text or call.' };\n    const lti = l.line_type_intelligence || {};\n    const type = lti.type || null;\n    if (!type) return { can_text: true, verdict: 'maybe', line_type: null, say: 'Line type unknown. Text, and watch the delivery result.' };\n    const v = TEXTABLE[type] || 'maybe';\n    const say = v === 'yes' ? 'Mobile-type number. Text away.'\n      : v === 'no' ? 'This is a ' + type + ' number. It cannot get texts. Call them back instead.'\n      : 'This is a ' + type + ' number. Texts may not arrive. Text, and call if it does not deliver.';\n    return { can_text: v !== 'no', verdict: v, line_type: type, carrier: lti.carrier_name || null, say };\n  }\n\n  // ---- Demo data: a fake Twilio message log, times relative to now. Fake 555 numbers only. ----\n  // Same shape as GET /2010-04-01/Accounts/{sid}/Messages.json -> messages[].\n  function demoLog(nowMs, fromNumber) {\n    const from = fromNumber || '+15550100100';\n    const t = min => new Date(nowMs - min * 60000).toUTCString().replace('GMT', '+0000');\n    const row = (n, to, status, code, minAgo, extra) => Object.assign({\n      sid: 'SMdemo' + String(n).padStart(28, '0'), direction: 'outbound-api', from, to, status,\n      error_code: code, date_created: t(minAgo), date_sent: status === 'queued' ? null : t(minAgo), date_updated: t(Math.max(0, minAgo - 1)),\n      body: 'Sorry we missed your call. How can we help?' }, extra || {});\n    return [\n      row(1, '+15550100111', 'delivered', null, 50),\n      row(2, '+15550100122', 'undelivered', 30006, 42),\n      row(3, '+15550100133', 'undelivered', 30034, 35),\n      row(4, '+15550100144', 'undelivered', 30034, 33),\n      row(5, '+15550100155', 'failed', 30007, 28),\n      row(6, '+15550100166', 'sent', null, 45),\n      row(7, '+15550100177', 'sent', null, 3),\n      row(8, '+15550100188', 'undelivered', 30003, 15),\n      row(9, '+15550100199', 'received', null, 20, { direction: 'inbound', from: '+15550100199', to: from }),\n      row(10, '+15550100110', 'undelivered', 30006, 400),\n    ];\n  }\n\n  // Demo Lookup: fake line types for fake numbers, same shape as Twilio Lookup v2.\n  function demoLookup(num) {\n    const n = String(num || '');\n    const valid = /^\\+1555\\d{7}$/.test(n);\n    const last = n.slice(-1);\n    const type = !valid ? null : ({ '2': 'landline', '6': 'fixedVoip', '9': 'nonFixedVoip' })[last] || 'mobile';\n    return { phone_number: n, valid, line_type_intelligence: valid ? { type, carrier_name: 'Demo Carrier', error_code: null } : null };\n  }\n\n  return { CODES, FINAL_OK, FINAL_BAD, IN_FLIGHT, explain, isFinal, normStatus, pretty, localTime, alertText, makeAlert,\n    onCallback, sweep, sweepQuery, precheck, prune, parseTime, demoLog, demoLookup };\n})();\n\n// Reads Twilio's own log, so it also catches texts whose status callback never reached you.\nconst j = $('Settings').first().json;\nconst page = $input.first().json || {};\nconst sd = $getWorkflowStaticData('global');\nconst r = TD.sweep(page.messages || [], { alerted: sd.alerted, swept: sd.swept }, j.settings, j.now_ms);\nsd.alerted = r.state.alerted; sd.swept = r.state.swept;\nreturn [{ json: { asked: !!j.input.asked, headline: r.headline, counts: r.counts, alerts: r.alerts, demo_mode: !!j.settings.demo_mode } }];\n"
+      }
+    },
+    {
+      "id": "e391bdea-9ce3-4f01-977d-e26d658b1d3b",
+      "name": "Sweep Now Asked?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "03cf572b-c2bd-4917-86b7-614fb5262e67",
+              "leftValue": "={{ $json.asked === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7224e025-0242-4464-9102-787653216366",
+      "name": "Reply: Sweep Report",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1700,
+        280
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json, null, 2) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "fa3ccd6a-8d20-4166-ab1d-f01cb63e2154",
+      "name": "One Item per Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// One item per alert (headline first), ready for any channel.\nconst r = $input.first().json;\nconst out = [];\nif (r.headline) out.push({ json: { text: r.headline, headline: true } });\nfor (const a of r.alerts || []) out.push({ json: { text: a.text, alert: a } });\nreturn out;\n"
+      }
+    },
+    {
+      "id": "8e5380b7-4f81-4c3c-b03c-57b763e0c68f",
+      "name": "Demo Lookup?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        740,
+        720
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "bc8d2b44-477b-4c47-9fbb-b596cbeacbd1",
+              "leftValue": "={{ $json.settings.demo_mode === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "299686c4-d365-47fd-92b0-3e81e66ffecf",
+      "name": "Demo Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        660
+      ],
+      "parameters": {
+        "jsCode": "// Text delivery watchdog rules (No BS AI). MIT license.\n// Shared by the n8n Code nodes, test_logic.js, and the demo page, so all three run the same code.\n// The one rule: \"sent\" is not \"delivered\". Only act on final states, and tell a person when a text did not land.\nconst TD = (() => {\n  // Twilio message statuses. Only the final ones mean anything for \"did it land?\".\n  const FINAL_OK = ['delivered', 'read'];\n  const FINAL_BAD = ['undelivered', 'failed'];\n  const IN_FLIGHT = ['accepted', 'scheduled', 'queued', 'sending', 'sent'];\n\n  // Plain-English reasons for the Twilio error codes a missed-call text-back actually hits.\n  // Twilio's docs say not to branch on error codes in code, so we only use them to explain, never to decide\n  // whether to alert. Any failed or undelivered text alerts, with or without a code we know.\n  // kind: what kind of problem. call_back: tell the owner to call. retry_text: is texting again worth it.\n  // every_text: this problem will hit every text from this number, not just this one.\n  const CODES = {\n    30006: { kind: 'landline', why: 'it is a landline, or the carrier cannot take texts', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21614: { kind: 'landline', why: 'it is not a mobile number', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21610: { kind: 'opted_out', why: 'this person replied STOP to you before', todo: 'Do not text. Call them back, they called you.', call_back: true, retry_text: false },\n    30034: { kind: 'registration', why: 'your number is not registered for US business texting (A2P 10DLC)', todo: 'Call them back now. Then finish A2P registration. Until it is approved, no US text from this number will arrive.', call_back: true, retry_text: false, every_text: true },\n    30035: { kind: 'registration', why: 'your number is still being set up for US business texting (A2P 10DLC)', todo: 'Call them back now. Texts start landing once the setup finishes.', call_back: true, retry_text: false, every_text: true },\n    30032: { kind: 'registration', why: 'your toll-free number is not verified for texting', todo: 'Call them back now. Then finish toll-free verification.', call_back: true, retry_text: false, every_text: true },\n    30018: { kind: 'registration', why: 'the destination network needs your sender ID registered first', todo: 'Call them back now. Then register the sender ID with your provider.', call_back: true, retry_text: false, every_text: true },\n    30007: { kind: 'filtered', why: 'Twilio or the carrier filtered it', todo: 'Call them back. Then check your A2P registration and the message wording against carrier rules.', call_back: true, retry_text: false },\n    30004: { kind: 'filtered', why: 'the destination is blocked from getting it (blocked number, phone off, landline, or carrier filtering)', todo: 'Call them back. Do not keep texting.', call_back: true, retry_text: false },\n    30450: { kind: 'filtered', why: 'Twilio fraud protection blocked it for now (usually 15 to 30 minutes)', todo: 'Call them back. A text after the block ends may work.', call_back: true, retry_text: true },\n    30003: { kind: 'unreachable', why: 'their phone is off or out of coverage', todo: 'Call them back. A text later may work.', call_back: true, retry_text: true },\n    30005: { kind: 'bad_number', why: 'the carrier does not know this number (it may no longer exist)', todo: 'Call them back to confirm the number.', call_back: true, retry_text: false },\n    21211: { kind: 'bad_number', why: 'the \"To\" number is not a valid phone number', todo: 'Check the number format (E.164, like +15551234567).', call_back: true, retry_text: false },\n    30008: { kind: 'carrier', why: 'the carrier gave an unknown error', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30017: { kind: 'carrier', why: 'the carrier network was congested', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30022: { kind: 'limit', why: 'you hit your US A2P 10DLC sending rate limit', todo: 'Call them back. Slow down sends or ask for a higher limit.', call_back: true, retry_text: true, every_text: true },\n    30023: { kind: 'limit', why: 'you hit your daily US A2P 10DLC message cap', todo: 'Call them back. Texts work again after the cap resets.', call_back: true, retry_text: true, every_text: true },\n    30027: { kind: 'limit', why: 'you hit the T-Mobile daily message limit', todo: 'Call them back. Texts work again after the limit resets.', call_back: true, retry_text: true, every_text: true },\n    30036: { kind: 'expired', why: 'it waited in the queue longer than its validity period and was not sent', todo: 'Call them back.', call_back: true, retry_text: true },\n    30001: { kind: 'account', why: 'your account sent too many at once (queue overflow)', todo: 'Call them back. Check what is sending so many texts.', call_back: true, retry_text: true, every_text: true },\n    30002: { kind: 'account', why: 'your messaging account is suspended', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30037: { kind: 'account', why: 'outbound texting is turned off on your account', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30010: { kind: 'account', why: 'the message price was above your max price setting', todo: 'Call them back. Raise or remove the max price.', call_back: true, retry_text: true },\n    30044: { kind: 'account', why: 'trial accounts can only send short messages', todo: 'Call them back. Upgrade the account before going live.', call_back: true, retry_text: false, every_text: true },\n  };\n\n  function explain(code, status) {\n    const c = code === null || code === undefined || code === '' ? null : Number(code);\n    const hit = c !== null && CODES[c];\n    if (hit) return { code: c, ...hit, every_text: !!hit.every_text };\n    if (status === 'unconfirmed') return { code: c, kind: 'unconfirmed', why: 'no delivery confirmation came back yet', todo: 'If it matters, call them. Some carriers never confirm, so this is a warning, not a failure.', call_back: true, retry_text: false, every_text: false };\n    return { code: c, kind: 'unknown', why: c ? 'Twilio error ' + c : 'the carrier did not say why', todo: 'Call them back. Then open this message in the Twilio log for details.', call_back: true, retry_text: false, every_text: false };\n  }\n\n  function normStatus(s) { return String(s || '').trim().toLowerCase(); }\n  function isFinal(s) { s = normStatus(s); return FINAL_OK.includes(s) || FINAL_BAD.includes(s) || s === 'canceled'; }\n\n  // E.164 to a readable US number. Others pass through.\n  function pretty(num) {\n    const s = String(num || '');\n    const m = /^\\+1(\\d{3})(\\d{3})(\\d{4})$/.exec(s);\n    return m ? '(' + m[1] + ') ' + m[2] + '-' + m[3] : (s || 'unknown number');\n  }\n\n  // Time in the business's timezone, never the server's.\n  function localTime(ms, tz) {\n    try {\n      return new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));\n    } catch (e) { return new Date(ms).toISOString(); }\n  }\n\n  function parseTime(v) {\n    if (v === null || v === undefined || v === '') return null;\n    if (typeof v === 'number') return v;\n    const ms = Date.parse(v);\n    return isFinite(ms) ? ms : null;\n  }\n\n  function alertText(a, settings) {\n    const s = settings || {};\n    const head = a.status === 'unconfirmed' ? 'Text NOT confirmed' : 'Text NOT delivered';\n    const when = a.at_ms ? ' (' + localTime(a.at_ms, s.timezone) + ')' : '';\n    let t = head + ' to ' + pretty(a.to) + when + '. Why: ' + a.why + '. Do this: ' + a.todo;\n    if (a.every_text) t += ' This blocks every text from ' + pretty(a.from) + ', not just this one.';\n    if (a.code) t += ' Twilio code ' + a.code + '.';\n    if (a.sid) t += ' Message ' + a.sid + '.';\n    if (s.business_name) t = '[' + s.business_name + '] ' + t;\n    return t;\n  }\n\n  function makeAlert(m, status, settings) {\n    const ex = explain(m.code, status);\n    const a = { sid: m.sid || null, to: m.to || null, from: m.from || null, status, code: ex.code, kind: ex.kind,\n      why: ex.why, todo: ex.todo, call_back: ex.call_back, retry_text: ex.retry_text, every_text: ex.every_text,\n      at_ms: m.at_ms || null };\n    a.text = alertText(a, settings);\n    return a;\n  }\n\n  // Drop old dedupe keys so static data does not grow forever.\n  function prune(map, nowMs, keepHours) {\n    const out = {};\n    const cut = nowMs - (keepHours || 48) * 3600000;\n    for (const k of Object.keys(map || {})) if (map[k] >= cut) out[k] = map[k];\n    return out;\n  }\n\n  // ---- Path 1: Twilio status callback (real time) ----\n  // body: the form fields Twilio posts (MessageSid, MessageStatus, ErrorCode, To, From).\n  // state: { alerted: { key: ms } } from workflow static data. Returns { action, alert?, state }.\n  // Non-final statuses are ignored, so callbacks that arrive out of order (\"sent\" after \"undelivered\") cannot undo anything.\n  function onCallback(body, state, settings, nowMs) {\n    const b = body || {};\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs) };\n    const sid = b.MessageSid || b.SmsSid || null;\n    const status = normStatus(b.MessageStatus || b.SmsStatus);\n    if (!sid || !status) return { action: 'ignored', reason: 'not a message status callback', state: st };\n    const s = settings || {};\n    // One switch decides who alerts on failures. Off = the sweep does it, and callbacks are just acknowledged.\n    if (s.realtime_callbacks === false) return { action: 'ignored', reason: 'realtime_callbacks is off, the sweep will catch it', sid, status, state: st };\n    if (s.only_from && b.From && b.From !== s.only_from) return { action: 'ignored', reason: 'different sender', sid, status, state: st };\n    if (FINAL_OK.includes(status)) return { action: 'delivered', sid, status, state: st };\n    if (!FINAL_BAD.includes(status)) return { action: 'ignored', reason: 'not final yet', sid, status, state: st };\n    const key = sid + ':bad';\n    if (st.alerted[key]) return { action: 'duplicate', sid, status, state: st };\n    st.alerted[key] = nowMs;\n    const alert = makeAlert({ sid, to: b.To, from: b.From, code: b.ErrorCode, at_ms: nowMs }, status, s);\n    return { action: 'alert', sid, status, alert, state: st };\n  }\n\n  // ---- Path 2: sweep of Twilio's own message log (backup, and catches texts that never confirm) ----\n  // messages: the \"messages\" array from GET /Messages.json (snake_case fields).\n  // state: { alerted: {...}, swept: { key: ms } }.\n  function sweep(messages, state, settings, nowMs) {\n    const s = settings || {};\n    const unconfirmedMin = Number(s.unconfirmed_minutes) > 0 ? Number(s.unconfirmed_minutes) : 20;\n    const graceMin = Number(s.callback_grace_minutes) >= 0 ? Number(s.callback_grace_minutes) : 10;\n    const lookMin = Number(s.lookback_minutes) > 0 ? Number(s.lookback_minutes) : 180;\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs), swept: prune((state && state.swept) || {}, nowMs) };\n    const alerts = [], counts = { checked: 0, delivered: 0, in_flight: 0, failed: 0, unconfirmed: 0, skipped: 0, already_alerted: 0, waiting_for_callback: 0 };\n    for (const m of messages || []) {\n      const dir = String(m.direction || '');\n      if (!dir.startsWith('outbound')) { counts.skipped++; continue; }\n      if (s.only_from && m.from !== s.only_from) { counts.skipped++; continue; }\n      const created = parseTime(m.date_created), sent = parseTime(m.date_sent), updated = parseTime(m.date_updated);\n      const born = sent || created;\n      if (born === null || born < nowMs - lookMin * 60000) { counts.skipped++; continue; }\n      counts.checked++;\n      const status = normStatus(m.status);\n      const sid = m.sid;\n      if (FINAL_OK.includes(status)) { counts.delivered++; continue; }\n      if (FINAL_BAD.includes(status)) {\n        counts.failed++;\n        const key = sid + ':bad';\n        if (st.alerted[key] || st.swept[key]) { counts.already_alerted++; continue; }\n        // If real-time callbacks are on, give the callback path time to alert first, so the owner gets one alert, not two.\n        if (s.realtime_callbacks && (updated || born) > nowMs - graceMin * 60000) { counts.waiting_for_callback++; continue; }\n        st.swept[key] = nowMs;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: m.error_code, at_ms: born }, status, s));\n        continue;\n      }\n      if (IN_FLIGHT.includes(status)) {\n        counts.in_flight++;\n        if (s.alert_unconfirmed === false) continue;\n        if (born > nowMs - unconfirmedMin * 60000) continue;\n        const key = sid + ':unconfirmed';\n        if (st.swept[key]) { counts.already_alerted++; continue; }\n        st.swept[key] = nowMs;\n        counts.unconfirmed++;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: null, at_ms: born }, 'unconfirmed', s));\n        continue;\n      }\n      counts.skipped++;\n    }\n    // Many failures for the same \"every text\" reason: one headline the owner cannot miss.\n    const systemic = {};\n    for (const a of alerts) if (a.every_text) systemic[a.kind + ':' + a.code] = (systemic[a.kind + ':' + a.code] || 0) + 1;\n    let headline = null;\n    const worst = Object.entries(systemic).sort((x, y) => y[1] - x[1])[0];\n    if (worst && worst[1] >= 2) {\n      const a = alerts.find(x => x.kind + ':' + x.code === worst[0]);\n      headline = (s.business_name ? '[' + s.business_name + '] ' : '') + worst[1] + ' texts failed for the same reason: ' + a.why + '. ' + a.todo;\n    }\n    return { alerts, headline, counts, state: st };\n  }\n\n  // Query for the sweep: Twilio filters by date sent with a \"DateSent>\" parameter (GMT).\n  function sweepQuery(settings, nowMs) {\n    const lookMin = Number((settings || {}).lookback_minutes) > 0 ? Number(settings.lookback_minutes) : 180;\n    const q = { 'DateSent>': new Date(nowMs - lookMin * 60000).toISOString().replace(/\\.\\d{3}Z$/, 'Z'), PageSize: 1000 };\n    if (settings && settings.only_from) q.From = settings.only_from;\n    return q;\n  }\n\n  // ---- Path 3: before you text (optional Twilio Lookup line type check) ----\n  // lookup: the JSON from GET https://lookups.twilio.com/v2/PhoneNumbers/{n}?Fields=line_type_intelligence\n  const TEXTABLE = { mobile: 'yes', nonFixedVoip: 'yes', fixedVoip: 'maybe', personal: 'maybe', unknown: 'maybe', tollFree: 'maybe',\n    landline: 'no', voicemail: 'no', pager: 'no', premium: 'no', sharedCost: 'no', uan: 'no' };\n  function precheck(lookup) {\n    const l = lookup || {};\n    if (l.valid === false) return { can_text: false, verdict: 'no', line_type: null, say: 'Not a valid phone number. Check it before you text or call.' };\n    const lti = l.line_type_intelligence || {};\n    const type = lti.type || null;\n    if (!type) return { can_text: true, verdict: 'maybe', line_type: null, say: 'Line type unknown. Text, and watch the delivery result.' };\n    const v = TEXTABLE[type] || 'maybe';\n    const say = v === 'yes' ? 'Mobile-type number. Text away.'\n      : v === 'no' ? 'This is a ' + type + ' number. It cannot get texts. Call them back instead.'\n      : 'This is a ' + type + ' number. Texts may not arrive. Text, and call if it does not deliver.';\n    return { can_text: v !== 'no', verdict: v, line_type: type, carrier: lti.carrier_name || null, say };\n  }\n\n  // ---- Demo data: a fake Twilio message log, times relative to now. Fake 555 numbers only. ----\n  // Same shape as GET /2010-04-01/Accounts/{sid}/Messages.json -> messages[].\n  function demoLog(nowMs, fromNumber) {\n    const from = fromNumber || '+15550100100';\n    const t = min => new Date(nowMs - min * 60000).toUTCString().replace('GMT', '+0000');\n    const row = (n, to, status, code, minAgo, extra) => Object.assign({\n      sid: 'SMdemo' + String(n).padStart(28, '0'), direction: 'outbound-api', from, to, status,\n      error_code: code, date_created: t(minAgo), date_sent: status === 'queued' ? null : t(minAgo), date_updated: t(Math.max(0, minAgo - 1)),\n      body: 'Sorry we missed your call. How can we help?' }, extra || {});\n    return [\n      row(1, '+15550100111', 'delivered', null, 50),\n      row(2, '+15550100122', 'undelivered', 30006, 42),\n      row(3, '+15550100133', 'undelivered', 30034, 35),\n      row(4, '+15550100144', 'undelivered', 30034, 33),\n      row(5, '+15550100155', 'failed', 30007, 28),\n      row(6, '+15550100166', 'sent', null, 45),\n      row(7, '+15550100177', 'sent', null, 3),\n      row(8, '+15550100188', 'undelivered', 30003, 15),\n      row(9, '+15550100199', 'received', null, 20, { direction: 'inbound', from: '+15550100199', to: from }),\n      row(10, '+15550100110', 'undelivered', 30006, 400),\n    ];\n  }\n\n  // Demo Lookup: fake line types for fake numbers, same shape as Twilio Lookup v2.\n  function demoLookup(num) {\n    const n = String(num || '');\n    const valid = /^\\+1555\\d{7}$/.test(n);\n    const last = n.slice(-1);\n    const type = !valid ? null : ({ '2': 'landline', '6': 'fixedVoip', '9': 'nonFixedVoip' })[last] || 'mobile';\n    return { phone_number: n, valid, line_type_intelligence: valid ? { type, carrier_name: 'Demo Carrier', error_code: null } : null };\n  }\n\n  return { CODES, FINAL_OK, FINAL_BAD, IN_FLIGHT, explain, isFinal, normStatus, pretty, localTime, alertText, makeAlert,\n    onCallback, sweep, sweepQuery, precheck, prune, parseTime, demoLog, demoLookup };\n})();\n\n// Demo mode: fake line types (numbers ending in 2 are landlines, 6 fixed VoIP, 9 non-fixed VoIP).\nconst j = $input.first().json;\nreturn [{ json: TD.demoLookup(j.input.to) }];\n"
+      }
+    },
+    {
+      "id": "dafb4068-2a53-49b6-b298-23e7062d0702",
+      "name": "Twilio Lookup: Line Type",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        820
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://lookups.twilio.com/v2/PhoneNumbers/{{ encodeURIComponent($json.input.to || '') }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "twilioApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "Fields",
+              "value": "line_type_intelligence"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "821bed89-e27f-4438-b051-9154a6a81582",
+      "name": "Text or Call Back?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        720
+      ],
+      "parameters": {
+        "jsCode": "// Text delivery watchdog rules (No BS AI). MIT license.\n// Shared by the n8n Code nodes, test_logic.js, and the demo page, so all three run the same code.\n// The one rule: \"sent\" is not \"delivered\". Only act on final states, and tell a person when a text did not land.\nconst TD = (() => {\n  // Twilio message statuses. Only the final ones mean anything for \"did it land?\".\n  const FINAL_OK = ['delivered', 'read'];\n  const FINAL_BAD = ['undelivered', 'failed'];\n  const IN_FLIGHT = ['accepted', 'scheduled', 'queued', 'sending', 'sent'];\n\n  // Plain-English reasons for the Twilio error codes a missed-call text-back actually hits.\n  // Twilio's docs say not to branch on error codes in code, so we only use them to explain, never to decide\n  // whether to alert. Any failed or undelivered text alerts, with or without a code we know.\n  // kind: what kind of problem. call_back: tell the owner to call. retry_text: is texting again worth it.\n  // every_text: this problem will hit every text from this number, not just this one.\n  const CODES = {\n    30006: { kind: 'landline', why: 'it is a landline, or the carrier cannot take texts', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21614: { kind: 'landline', why: 'it is not a mobile number', todo: 'Call them back. Do not text this number again.', call_back: true, retry_text: false },\n    21610: { kind: 'opted_out', why: 'this person replied STOP to you before', todo: 'Do not text. Call them back, they called you.', call_back: true, retry_text: false },\n    30034: { kind: 'registration', why: 'your number is not registered for US business texting (A2P 10DLC)', todo: 'Call them back now. Then finish A2P registration. Until it is approved, no US text from this number will arrive.', call_back: true, retry_text: false, every_text: true },\n    30035: { kind: 'registration', why: 'your number is still being set up for US business texting (A2P 10DLC)', todo: 'Call them back now. Texts start landing once the setup finishes.', call_back: true, retry_text: false, every_text: true },\n    30032: { kind: 'registration', why: 'your toll-free number is not verified for texting', todo: 'Call them back now. Then finish toll-free verification.', call_back: true, retry_text: false, every_text: true },\n    30018: { kind: 'registration', why: 'the destination network needs your sender ID registered first', todo: 'Call them back now. Then register the sender ID with your provider.', call_back: true, retry_text: false, every_text: true },\n    30007: { kind: 'filtered', why: 'Twilio or the carrier filtered it', todo: 'Call them back. Then check your A2P registration and the message wording against carrier rules.', call_back: true, retry_text: false },\n    30004: { kind: 'filtered', why: 'the destination is blocked from getting it (blocked number, phone off, landline, or carrier filtering)', todo: 'Call them back. Do not keep texting.', call_back: true, retry_text: false },\n    30450: { kind: 'filtered', why: 'Twilio fraud protection blocked it for now (usually 15 to 30 minutes)', todo: 'Call them back. A text after the block ends may work.', call_back: true, retry_text: true },\n    30003: { kind: 'unreachable', why: 'their phone is off or out of coverage', todo: 'Call them back. A text later may work.', call_back: true, retry_text: true },\n    30005: { kind: 'bad_number', why: 'the carrier does not know this number (it may no longer exist)', todo: 'Call them back to confirm the number.', call_back: true, retry_text: false },\n    21211: { kind: 'bad_number', why: 'the \"To\" number is not a valid phone number', todo: 'Check the number format (E.164, like +15551234567).', call_back: true, retry_text: false },\n    30008: { kind: 'carrier', why: 'the carrier gave an unknown error', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30017: { kind: 'carrier', why: 'the carrier network was congested', todo: 'Call them back. One more text later is fine.', call_back: true, retry_text: true },\n    30022: { kind: 'limit', why: 'you hit your US A2P 10DLC sending rate limit', todo: 'Call them back. Slow down sends or ask for a higher limit.', call_back: true, retry_text: true, every_text: true },\n    30023: { kind: 'limit', why: 'you hit your daily US A2P 10DLC message cap', todo: 'Call them back. Texts work again after the cap resets.', call_back: true, retry_text: true, every_text: true },\n    30027: { kind: 'limit', why: 'you hit the T-Mobile daily message limit', todo: 'Call them back. Texts work again after the limit resets.', call_back: true, retry_text: true, every_text: true },\n    30036: { kind: 'expired', why: 'it waited in the queue longer than its validity period and was not sent', todo: 'Call them back.', call_back: true, retry_text: true },\n    30001: { kind: 'account', why: 'your account sent too many at once (queue overflow)', todo: 'Call them back. Check what is sending so many texts.', call_back: true, retry_text: true, every_text: true },\n    30002: { kind: 'account', why: 'your messaging account is suspended', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30037: { kind: 'account', why: 'outbound texting is turned off on your account', todo: 'Call them back. Contact your provider today.', call_back: true, retry_text: false, every_text: true },\n    30010: { kind: 'account', why: 'the message price was above your max price setting', todo: 'Call them back. Raise or remove the max price.', call_back: true, retry_text: true },\n    30044: { kind: 'account', why: 'trial accounts can only send short messages', todo: 'Call them back. Upgrade the account before going live.', call_back: true, retry_text: false, every_text: true },\n  };\n\n  function explain(code, status) {\n    const c = code === null || code === undefined || code === '' ? null : Number(code);\n    const hit = c !== null && CODES[c];\n    if (hit) return { code: c, ...hit, every_text: !!hit.every_text };\n    if (status === 'unconfirmed') return { code: c, kind: 'unconfirmed', why: 'no delivery confirmation came back yet', todo: 'If it matters, call them. Some carriers never confirm, so this is a warning, not a failure.', call_back: true, retry_text: false, every_text: false };\n    return { code: c, kind: 'unknown', why: c ? 'Twilio error ' + c : 'the carrier did not say why', todo: 'Call them back. Then open this message in the Twilio log for details.', call_back: true, retry_text: false, every_text: false };\n  }\n\n  function normStatus(s) { return String(s || '').trim().toLowerCase(); }\n  function isFinal(s) { s = normStatus(s); return FINAL_OK.includes(s) || FINAL_BAD.includes(s) || s === 'canceled'; }\n\n  // E.164 to a readable US number. Others pass through.\n  function pretty(num) {\n    const s = String(num || '');\n    const m = /^\\+1(\\d{3})(\\d{3})(\\d{4})$/.exec(s);\n    return m ? '(' + m[1] + ') ' + m[2] + '-' + m[3] : (s || 'unknown number');\n  }\n\n  // Time in the business's timezone, never the server's.\n  function localTime(ms, tz) {\n    try {\n      return new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));\n    } catch (e) { return new Date(ms).toISOString(); }\n  }\n\n  function parseTime(v) {\n    if (v === null || v === undefined || v === '') return null;\n    if (typeof v === 'number') return v;\n    const ms = Date.parse(v);\n    return isFinite(ms) ? ms : null;\n  }\n\n  function alertText(a, settings) {\n    const s = settings || {};\n    const head = a.status === 'unconfirmed' ? 'Text NOT confirmed' : 'Text NOT delivered';\n    const when = a.at_ms ? ' (' + localTime(a.at_ms, s.timezone) + ')' : '';\n    let t = head + ' to ' + pretty(a.to) + when + '. Why: ' + a.why + '. Do this: ' + a.todo;\n    if (a.every_text) t += ' This blocks every text from ' + pretty(a.from) + ', not just this one.';\n    if (a.code) t += ' Twilio code ' + a.code + '.';\n    if (a.sid) t += ' Message ' + a.sid + '.';\n    if (s.business_name) t = '[' + s.business_name + '] ' + t;\n    return t;\n  }\n\n  function makeAlert(m, status, settings) {\n    const ex = explain(m.code, status);\n    const a = { sid: m.sid || null, to: m.to || null, from: m.from || null, status, code: ex.code, kind: ex.kind,\n      why: ex.why, todo: ex.todo, call_back: ex.call_back, retry_text: ex.retry_text, every_text: ex.every_text,\n      at_ms: m.at_ms || null };\n    a.text = alertText(a, settings);\n    return a;\n  }\n\n  // Drop old dedupe keys so static data does not grow forever.\n  function prune(map, nowMs, keepHours) {\n    const out = {};\n    const cut = nowMs - (keepHours || 48) * 3600000;\n    for (const k of Object.keys(map || {})) if (map[k] >= cut) out[k] = map[k];\n    return out;\n  }\n\n  // ---- Path 1: Twilio status callback (real time) ----\n  // body: the form fields Twilio posts (MessageSid, MessageStatus, ErrorCode, To, From).\n  // state: { alerted: { key: ms } } from workflow static data. Returns { action, alert?, state }.\n  // Non-final statuses are ignored, so callbacks that arrive out of order (\"sent\" after \"undelivered\") cannot undo anything.\n  function onCallback(body, state, settings, nowMs) {\n    const b = body || {};\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs) };\n    const sid = b.MessageSid || b.SmsSid || null;\n    const status = normStatus(b.MessageStatus || b.SmsStatus);\n    if (!sid || !status) return { action: 'ignored', reason: 'not a message status callback', state: st };\n    const s = settings || {};\n    // One switch decides who alerts on failures. Off = the sweep does it, and callbacks are just acknowledged.\n    if (s.realtime_callbacks === false) return { action: 'ignored', reason: 'realtime_callbacks is off, the sweep will catch it', sid, status, state: st };\n    if (s.only_from && b.From && b.From !== s.only_from) return { action: 'ignored', reason: 'different sender', sid, status, state: st };\n    if (FINAL_OK.includes(status)) return { action: 'delivered', sid, status, state: st };\n    if (!FINAL_BAD.includes(status)) return { action: 'ignored', reason: 'not final yet', sid, status, state: st };\n    const key = sid + ':bad';\n    if (st.alerted[key]) return { action: 'duplicate', sid, status, state: st };\n    st.alerted[key] = nowMs;\n    const alert = makeAlert({ sid, to: b.To, from: b.From, code: b.ErrorCode, at_ms: nowMs }, status, s);\n    return { action: 'alert', sid, status, alert, state: st };\n  }\n\n  // ---- Path 2: sweep of Twilio's own message log (backup, and catches texts that never confirm) ----\n  // messages: the \"messages\" array from GET /Messages.json (snake_case fields).\n  // state: { alerted: {...}, swept: { key: ms } }.\n  function sweep(messages, state, settings, nowMs) {\n    const s = settings || {};\n    const unconfirmedMin = Number(s.unconfirmed_minutes) > 0 ? Number(s.unconfirmed_minutes) : 20;\n    const graceMin = Number(s.callback_grace_minutes) >= 0 ? Number(s.callback_grace_minutes) : 10;\n    const lookMin = Number(s.lookback_minutes) > 0 ? Number(s.lookback_minutes) : 180;\n    const st = { alerted: prune((state && state.alerted) || {}, nowMs), swept: prune((state && state.swept) || {}, nowMs) };\n    const alerts = [], counts = { checked: 0, delivered: 0, in_flight: 0, failed: 0, unconfirmed: 0, skipped: 0, already_alerted: 0, waiting_for_callback: 0 };\n    for (const m of messages || []) {\n      const dir = String(m.direction || '');\n      if (!dir.startsWith('outbound')) { counts.skipped++; continue; }\n      if (s.only_from && m.from !== s.only_from) { counts.skipped++; continue; }\n      const created = parseTime(m.date_created), sent = parseTime(m.date_sent), updated = parseTime(m.date_updated);\n      const born = sent || created;\n      if (born === null || born < nowMs - lookMin * 60000) { counts.skipped++; continue; }\n      counts.checked++;\n      const status = normStatus(m.status);\n      const sid = m.sid;\n      if (FINAL_OK.includes(status)) { counts.delivered++; continue; }\n      if (FINAL_BAD.includes(status)) {\n        counts.failed++;\n        const key = sid + ':bad';\n        if (st.alerted[key] || st.swept[key]) { counts.already_alerted++; continue; }\n        // If real-time callbacks are on, give the callback path time to alert first, so the owner gets one alert, not two.\n        if (s.realtime_callbacks && (updated || born) > nowMs - graceMin * 60000) { counts.waiting_for_callback++; continue; }\n        st.swept[key] = nowMs;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: m.error_code, at_ms: born }, status, s));\n        continue;\n      }\n      if (IN_FLIGHT.includes(status)) {\n        counts.in_flight++;\n        if (s.alert_unconfirmed === false) continue;\n        if (born > nowMs - unconfirmedMin * 60000) continue;\n        const key = sid + ':unconfirmed';\n        if (st.swept[key]) { counts.already_alerted++; continue; }\n        st.swept[key] = nowMs;\n        counts.unconfirmed++;\n        alerts.push(makeAlert({ sid, to: m.to, from: m.from, code: null, at_ms: born }, 'unconfirmed', s));\n        continue;\n      }\n      counts.skipped++;\n    }\n    // Many failures for the same \"every text\" reason: one headline the owner cannot miss.\n    const systemic = {};\n    for (const a of alerts) if (a.every_text) systemic[a.kind + ':' + a.code] = (systemic[a.kind + ':' + a.code] || 0) + 1;\n    let headline = null;\n    const worst = Object.entries(systemic).sort((x, y) => y[1] - x[1])[0];\n    if (worst && worst[1] >= 2) {\n      const a = alerts.find(x => x.kind + ':' + x.code === worst[0]);\n      headline = (s.business_name ? '[' + s.business_name + '] ' : '') + worst[1] + ' texts failed for the same reason: ' + a.why + '. ' + a.todo;\n    }\n    return { alerts, headline, counts, state: st };\n  }\n\n  // Query for the sweep: Twilio filters by date sent with a \"DateSent>\" parameter (GMT).\n  function sweepQuery(settings, nowMs) {\n    const lookMin = Number((settings || {}).lookback_minutes) > 0 ? Number(settings.lookback_minutes) : 180;\n    const q = { 'DateSent>': new Date(nowMs - lookMin * 60000).toISOString().replace(/\\.\\d{3}Z$/, 'Z'), PageSize: 1000 };\n    if (settings && settings.only_from) q.From = settings.only_from;\n    return q;\n  }\n\n  // ---- Path 3: before you text (optional Twilio Lookup line type check) ----\n  // lookup: the JSON from GET https://lookups.twilio.com/v2/PhoneNumbers/{n}?Fields=line_type_intelligence\n  const TEXTABLE = { mobile: 'yes', nonFixedVoip: 'yes', fixedVoip: 'maybe', personal: 'maybe', unknown: 'maybe', tollFree: 'maybe',\n    landline: 'no', voicemail: 'no', pager: 'no', premium: 'no', sharedCost: 'no', uan: 'no' };\n  function precheck(lookup) {\n    const l = lookup || {};\n    if (l.valid === false) return { can_text: false, verdict: 'no', line_type: null, say: 'Not a valid phone number. Check it before you text or call.' };\n    const lti = l.line_type_intelligence || {};\n    const type = lti.type || null;\n    if (!type) return { can_text: true, verdict: 'maybe', line_type: null, say: 'Line type unknown. Text, and watch the delivery result.' };\n    const v = TEXTABLE[type] || 'maybe';\n    const say = v === 'yes' ? 'Mobile-type number. Text away.'\n      : v === 'no' ? 'This is a ' + type + ' number. It cannot get texts. Call them back instead.'\n      : 'This is a ' + type + ' number. Texts may not arrive. Text, and call if it does not deliver.';\n    return { can_text: v !== 'no', verdict: v, line_type: type, carrier: lti.carrier_name || null, say };\n  }\n\n  // ---- Demo data: a fake Twilio message log, times relative to now. Fake 555 numbers only. ----\n  // Same shape as GET /2010-04-01/Accounts/{sid}/Messages.json -> messages[].\n  function demoLog(nowMs, fromNumber) {\n    const from = fromNumber || '+15550100100';\n    const t = min => new Date(nowMs - min * 60000).toUTCString().replace('GMT', '+0000');\n    const row = (n, to, status, code, minAgo, extra) => Object.assign({\n      sid: 'SMdemo' + String(n).padStart(28, '0'), direction: 'outbound-api', from, to, status,\n      error_code: code, date_created: t(minAgo), date_sent: status === 'queued' ? null : t(minAgo), date_updated: t(Math.max(0, minAgo - 1)),\n      body: 'Sorry we missed your call. How can we help?' }, extra || {});\n    return [\n      row(1, '+15550100111', 'delivered', null, 50),\n      row(2, '+15550100122', 'undelivered', 30006, 42),\n      row(3, '+15550100133', 'undelivered', 30034, 35),\n      row(4, '+15550100144', 'undelivered', 30034, 33),\n      row(5, '+15550100155', 'failed', 30007, 28),\n      row(6, '+15550100166', 'sent', null, 45),\n      row(7, '+15550100177', 'sent', null, 3),\n      row(8, '+15550100188', 'undelivered', 30003, 15),\n      row(9, '+15550100199', 'received', null, 20, { direction: 'inbound', from: '+15550100199', to: from }),\n      row(10, '+15550100110', 'undelivered', 30006, 400),\n    ];\n  }\n\n  // Demo Lookup: fake line types for fake numbers, same shape as Twilio Lookup v2.\n  function demoLookup(num) {\n    const n = String(num || '');\n    const valid = /^\\+1555\\d{7}$/.test(n);\n    const last = n.slice(-1);\n    const type = !valid ? null : ({ '2': 'landline', '6': 'fixedVoip', '9': 'nonFixedVoip' })[last] || 'mobile';\n    return { phone_number: n, valid, line_type_intelligence: valid ? { type, carrier_name: 'Demo Carrier', error_code: null } : null };\n  }\n\n  return { CODES, FINAL_OK, FINAL_BAD, IN_FLIGHT, explain, isFinal, normStatus, pretty, localTime, alertText, makeAlert,\n    onCallback, sweep, sweepQuery, precheck, prune, parseTime, demoLog, demoLookup };\n})();\n\n// Text, or call back? Landlines cannot get texts. A failed lookup never blocks you from texting.\nconst j = $('Settings').first().json;\nconst l = $input.first().json || {};\nconst r = l.error ? { can_text: true, verdict: 'maybe', line_type: null, say: 'Lookup failed. Text, and watch the delivery result.', lookup_error: true } : TD.precheck(l);\nreturn [{ json: Object.assign({ to: j.input.to || null }, r) }];\n"
+      }
+    },
+    {
+      "id": "bd87c635-1df1-46ab-8b4a-78d64343078b",
+      "name": "Reply: Can I Text?",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        720
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "6d7baf49-5a77-4361-87c7-54940699f074",
+      "name": "Alert URL Set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "69903f37-ad99-4390-b0af-d5b3fd3b8d87",
+              "leftValue": "={{ !!$('Settings').first().json.settings.alert_webhook_url }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "59e5ef82-c6b0-4bdc-9485-0f2114f91a1b",
+      "name": "Send Alert (Slack, Discord, any URL)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1940,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.settings.alert_webhook_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text, content: $json.text, alert: $json.alert || null }) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "fd35b156-4f60-4b17-b331-5677cf921e8a",
+      "name": "Your Alert Goes Here",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1940,
+        600
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "1bf13e8a-3cec-4f2a-885a-fa2dd2ead77e",
+      "name": "Read Me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -330
+      ],
+      "parameters": {
+        "content": "## Text delivery watchdog (No BS AI)\n\"Sent\" is not \"delivered\". Your missed-call text can say sent and never arrive: landline, A2P not approved, carrier filter, phone off.\nThis tells a person, in plain English, with what to do next (usually: call them back).\n\n**Every 5 Minutes / Sweep Now**: reads your Twilio message log. Failed texts and texts never confirmed get one alert each.\n**Twilio Status Callback**: real time. Put its Production URL as StatusCallback on your sends. Only final states alert.\n**Before You Text** (optional): Twilio Lookup line type. Landline? Call back instead of texting.\n\nSetup: 1) Edit Settings. 2) Add a Twilio credential to the 2 HTTP nodes, set demo_mode false. 3) Publish.\nAlerts go to alert_webhook_url (Slack, Discord, any JSON URL) and to Your Alert Goes Here. Not over SMS.\nWant it set up on your number? DM SETUP to @nobsaiHQ on X\n",
+        "height": 420,
+        "width": 760
+      }
+    }
+  ],
+  "connections": {
+    "Twilio Status Callback": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sweep Now": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Before You Text": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Which Path?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which Path?": {
+      "main": [
+        [
+          {
+            "node": "Check Callback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Demo Mode?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Demo Lookup?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Callback": {
+      "main": [
+        [
+          {
+            "node": "Reply 200 to Twilio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply 200 to Twilio": {
+      "main": [
+        [
+          {
+            "node": "Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed?": {
+      "main": [
+        [
+          {
+            "node": "Callback Alert Item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Callback Alert Item": {
+      "main": [
+        [
+          {
+            "node": "Alert URL Set?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Your Alert Goes Here",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo Mode?": {
+      "main": [
+        [
+          {
+            "node": "Demo Message Log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Twilio: List Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo Message Log": {
+      "main": [
+        [
+          {
+            "node": "Check Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twilio: List Messages": {
+      "main": [
+        [
+          {
+            "node": "Check Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Messages": {
+      "main": [
+        [
+          {
+            "node": "Sweep Now Asked?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "One Item per Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sweep Now Asked?": {
+      "main": [
+        [
+          {
+            "node": "Reply: Sweep Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item per Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert URL Set?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Your Alert Goes Here",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert URL Set?": {
+      "main": [
+        [
+          {
+            "node": "Send Alert (Slack, Discord, any URL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo Lookup?": {
+      "main": [
+        [
+          {
+            "node": "Demo Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Twilio Lookup: Line Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo Lookup": {
+      "main": [
+        [
+          {
+            "node": "Text or Call Back?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twilio Lookup: Line Type": {
+      "main": [
+        [
+          {
+            "node": "Text or Call Back?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text or Call Back?": {
+      "main": [
+        [
+          {
+            "node": "Reply: Can I Text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "builtBy": "No BS AI"
+  },
+  "tags": []
+}
